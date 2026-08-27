@@ -1,0 +1,126 @@
+# docker-compose.yml
+services:
+  # ==================== База данных ====================
+  mongodb:
+    image: mongo:6
+    container_name: cyberkids-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-password}
+      MONGO_INITDB_DATABASE: ${DB_NAME:-cyberkids}
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ==================== Интерпретаторы ====================
+  python-interpreter:
+    build: ./interpreters/python
+    container_name: cyberkids-python
+    restart: unless-stopped
+    environment:
+      PORT: 9001
+    ports:
+      - "9001:9001"
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpu_shares: 512
+
+  nodejs-interpreter:
+    build: ./interpreters/nodejs
+    container_name: cyberkids-nodejs
+    restart: unless-stopped
+    environment:
+      PORT: 9002
+    ports:
+      - "9002:9002"
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpu_shares: 512
+
+  lua-interpreter:
+    build: ./interpreters/lua
+    container_name: cyberkids-lua
+    restart: unless-stopped
+    environment:
+      PORT: 9003
+    ports:
+      - "9003:9003"
+    networks:
+      - internal
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpu_shares: 256
+
+  # ==================== Бэкенд ====================
+  backend:
+    build: ./testovik-backend
+    container_name: cyberkids-backend
+    restart: unless-stopped
+    environment:
+      MONGO_URL: mongodb://${MONGO_USER:-admin}:${MONGO_PASSWORD:-password}@mongodb:27017
+      DB_NAME: ${DB_NAME:-cyberkids}
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
+      PYTHON_INTERPRETER_URL: http://python-interpreter:9001/execute
+      NODEJS_INTERPRETER_URL: http://nodejs-interpreter:9002/execute
+      LUA_INTERPRETER_URL: http://lua-interpreter:9003/execute
+    ports:
+      - "8000:8000"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - internal
+    volumes:
+      - ./backend:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ==================== Фронтенд ====================
+  frontend:
+    build: ./testovik-frontend
+    container_name: cyberkids-frontend
+    restart: unless-stopped
+    environment:
+      VITE_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    networks:
+      - internal
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    command: npm run dev -- --host 0.0.0.0
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  mongo_data:
